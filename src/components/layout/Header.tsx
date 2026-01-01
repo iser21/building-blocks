@@ -1,4 +1,5 @@
-import { Bell, Moon, Sun, User, Search, Menu } from "lucide-react";
+import { Bell, Moon, Sun, User, Search, Menu, LogOut } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -10,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useTheme } from "@/hooks/use-theme";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 
 interface HeaderProps {
@@ -18,6 +20,13 @@ interface HeaderProps {
 
 export function Header({ className }: HeaderProps) {
   const { theme, setTheme } = useTheme();
+  const { user, profile, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate("/auth");
+  };
 
   return (
     <header
@@ -86,15 +95,30 @@ export function Header({ className }: HeaderProps) {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="rounded-full">
               <div className="h-8 w-8 rounded-full bg-secondary flex items-center justify-center">
-                <User className="h-4 w-4 text-muted-foreground" />
+                {profile?.full_name ? (
+                  <span className="text-xs font-medium text-foreground">
+                    {profile.full_name.charAt(0).toUpperCase()}
+                  </span>
+                ) : (
+                  <User className="h-4 w-4 text-muted-foreground" />
+                )}
               </div>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48 bg-popover border-border">
-            <DropdownMenuItem>Profile</DropdownMenuItem>
-            <DropdownMenuItem>Settings</DropdownMenuItem>
+          <DropdownMenuContent align="end" className="w-56 bg-popover border-border">
+            <div className="px-2 py-1.5">
+              <p className="text-sm font-medium">{profile?.full_name || "User"}</p>
+              <p className="text-xs text-muted-foreground">{user?.email}</p>
+            </div>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive">Sign out</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => navigate("/settings")}>
+              Settings
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={handleSignOut} className="text-destructive">
+              <LogOut className="mr-2 h-4 w-4" />
+              Sign out
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
