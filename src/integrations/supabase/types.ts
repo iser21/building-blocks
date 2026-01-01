@@ -14,6 +14,208 @@ export type Database = {
   }
   public: {
     Tables: {
+      analysis_results: {
+        Row: {
+          analysis_summary: string | null
+          created_at: string
+          id: string
+          log_file_id: string
+          ml_model_version: string | null
+          processing_time_ms: number | null
+          suspicious_entries: number
+          threat_score: number
+          total_entries: number
+          user_id: string
+        }
+        Insert: {
+          analysis_summary?: string | null
+          created_at?: string
+          id?: string
+          log_file_id: string
+          ml_model_version?: string | null
+          processing_time_ms?: number | null
+          suspicious_entries?: number
+          threat_score?: number
+          total_entries?: number
+          user_id: string
+        }
+        Update: {
+          analysis_summary?: string | null
+          created_at?: string
+          id?: string
+          log_file_id?: string
+          ml_model_version?: string | null
+          processing_time_ms?: number | null
+          suspicious_entries?: number
+          threat_score?: number
+          total_entries?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "analysis_results_log_file_id_fkey"
+            columns: ["log_file_id"]
+            isOneToOne: false
+            referencedRelation: "log_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      anomalies: {
+        Row: {
+          analysis_id: string
+          category: string
+          confidence_score: number | null
+          created_at: string
+          description: string | null
+          id: string
+          is_false_positive: boolean | null
+          log_content: string | null
+          log_line_number: number | null
+          resolved_at: string | null
+          severity: string
+          source_ip: string | null
+          target_ip: string | null
+          title: string
+          user_id: string
+        }
+        Insert: {
+          analysis_id: string
+          category: string
+          confidence_score?: number | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_false_positive?: boolean | null
+          log_content?: string | null
+          log_line_number?: number | null
+          resolved_at?: string | null
+          severity?: string
+          source_ip?: string | null
+          target_ip?: string | null
+          title: string
+          user_id: string
+        }
+        Update: {
+          analysis_id?: string
+          category?: string
+          confidence_score?: number | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_false_positive?: boolean | null
+          log_content?: string | null
+          log_line_number?: number | null
+          resolved_at?: string | null
+          severity?: string
+          source_ip?: string | null
+          target_ip?: string | null
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anomalies_analysis_id_fkey"
+            columns: ["analysis_id"]
+            isOneToOne: false
+            referencedRelation: "analysis_results"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      incidents: {
+        Row: {
+          assigned_to: string | null
+          created_at: string
+          description: string | null
+          id: string
+          notes: string | null
+          related_anomaly_ids: string[] | null
+          resolved_at: string | null
+          severity: string
+          status: string
+          tags: string[] | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          assigned_to?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          notes?: string | null
+          related_anomaly_ids?: string[] | null
+          resolved_at?: string | null
+          severity?: string
+          status?: string
+          tags?: string[] | null
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          assigned_to?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          notes?: string | null
+          related_anomaly_ids?: string[] | null
+          resolved_at?: string | null
+          severity?: string
+          status?: string
+          tags?: string[] | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      log_files: {
+        Row: {
+          created_at: string
+          date_range_end: string | null
+          date_range_start: string | null
+          entry_count: number
+          file_size: number
+          file_type: string
+          filename: string
+          id: string
+          status: string
+          storage_path: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          date_range_end?: string | null
+          date_range_start?: string | null
+          entry_count?: number
+          file_size?: number
+          file_type?: string
+          filename: string
+          id?: string
+          status?: string
+          storage_path?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          date_range_end?: string | null
+          date_range_start?: string | null
+          entry_count?: number
+          file_size?: number
+          file_type?: string
+          filename?: string
+          id?: string
+          status?: string
+          storage_path?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
