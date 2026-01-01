@@ -1,0 +1,155 @@
+import { useState, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "@/hooks/use-toast";
+
+export interface Incident {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  severity: "critical" | "high" | "medium" | "low";
+  status: "open" | "investigating" | "resolved" | "closed";
+  assigned_to: string | null;
+  related_anomaly_ids: string[];
+  tags: string[];
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export function useIncidents() {
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchIncidents = async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("incidents")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Failed to fetch incidents:", error);
+      toast({
+        title: "Failed to load incidents",
+        description: error.message,
+        variant: "destructive",
+      });
+    } else {
+      setIncidents(data as Incident[]);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchIncidents();
+  }, []);
+
+  const createIncident = async (
+    incident: {
+      title: string;
+      description?: string;
+      severity: "critical" | "high" | "medium" | "low";
+      status?: "open" | "investigating" | "resolved" | "closed";
+      related_anomaly_ids?: string[];
+      tags?: string[];
+      notes?: string;
+    }
+  ) => {
+    const insertData = {
+      title: incident.title,
+      description: incident.description || null,
+      severity: incident.severity,
+      status: incident.status || "open",
+      related_anomaly_ids: incident.related_anomaly_ids || [],
+      tags: incident.tags || [],
+      notes: incident.notes || null,
+    };
+
+    const { data, error } = await supabase
+      .from("incidents")
+      .insert(insertData as any)
+      .select()
+      .single();
+
+    if (error) {
+      toast({
+        title: "Failed to create incident",
+        description: error.message,
+        variant: "destructive",
+      });
+      return null;
+    }
+
+    toast({
+      title: "Incident created",
+      description: `Incident "${incident.title}" has been created`,
+    });
+
+    await fetchIncidents();
+    return data as Incident;
+  };
+
+  const updateIncident = async (id: string, updates: Partial<Incident>) => {
+    const { error } = await supabase
+      .from("incidents")
+      .update(updates as any)
+      .eq("id", id);
+
+    if (error) {
+      toast({
+        title: "Failed to update incident",
+        description: error.message,
+        variant: "destructive",
+      });
+      return false;
+    }
+
+    toast({
+      title: "Incident updated",
+      description: "Changes have been saved",
+    });
+
+    await fetchIncidents();
+    return true;
+  };
+
+  const deleteIncident = async (id: string) => {
+    const { error } = await supabase.from("incidents").delete().eq("id", id);
+
+    if (error) {
+      toast({
+        title: "Failed to delete incident",
+        description: error.message,
+        variant: "destructive",
+      });
+      return false;
+    }
+
+    toast({
+      title: "Incident deleted",
+      description: "The incident has been removed",
+    });
+
+    await fetchIncidents();
+    return true;
+  };
+
+  const resolveIncident = async (id: string) => {
+    return updateIncident(id, {
+      status: "resolved",
+      resolved_at: new Date().toISOString(),
+    });
+  };
+
+  return {
+    incidents,
+    loading,
+    fetchIncidents,
+    createIncident,
+    updateIncident,
+    deleteIncident,
+    resolveIncident,
+  };
+}

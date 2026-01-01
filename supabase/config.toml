@@ -1,1 +1,4 @@
 project_id = "lnqjqkbrtcqahyfztdjq"
+
+[functions.analyze-logs]
+verify_jwt = false
