@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useCallback } from "react";
 import { Search as SearchIcon, FileText } from "lucide-react";
 import { EmptyState } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
 import { useSearchStore, type SearchResult } from "@/hooks/use-search-store";
 import { SearchBar, SearchResults, ExportPanel } from "@/components/search";
+import { validateRegex, searchRateLimiter } from "@/lib/validation";
+import { toast } from "sonner";
 
 export default function Search() {
   const navigate = useNavigate();
@@ -13,17 +15,33 @@ export default function Search() {
   const { query, filters, results, setResults, isSearching, setIsSearching } = useSearchStore();
   const [hasSearched, setHasSearched] = useState(false);
 
-  const performSearch = () => {
+  const performSearch = useCallback(() => {
     if (!query.trim() && filters.logLevels.length === 0 && !filters.dateRange.start) {
       setResults([]);
       return;
     }
 
+    // Rate limiting check
+    if (!searchRateLimiter.canMakeRequest()) {
+      const waitTime = Math.ceil(searchRateLimiter.getTimeUntilNextRequest() / 1000);
+      toast.error(`Please wait ${waitTime} seconds before searching again`);
+      return;
+    }
+
+    // Validate regex if enabled
+    if (filters.useRegex && query.trim()) {
+      const regexValidation = validateRegex(query);
+      if (!regexValidation.valid) {
+        toast.error(regexValidation.error || 'Invalid regex pattern');
+        return;
+      }
+    }
+
     setIsSearching(true);
     setHasSearched(true);
 
-    // Simulate search delay for UX
-    setTimeout(() => {
+    // Use requestIdleCallback for better performance
+    const searchTask = () => {
       const searchResults: SearchResult[] = [];
 
       files.forEach((file) => {
@@ -91,8 +109,15 @@ export default function Search() {
 
       setResults(searchResults.slice(0, 500)); // Limit results
       setIsSearching(false);
-    }, 300);
-  };
+    };
+
+    // Use requestIdleCallback if available, otherwise setTimeout
+    if ('requestIdleCallback' in window) {
+      (window as any).requestIdleCallback(searchTask, { timeout: 500 });
+    } else {
+      setTimeout(searchTask, 50);
+    }
+  }, [query, filters, files, setResults, setIsSearching]);
 
   const handleViewInFile = (fileId: string, lineNumber: number) => {
     // Navigate to logs page with the file selected

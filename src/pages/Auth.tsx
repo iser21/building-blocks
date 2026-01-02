@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { z } from "zod";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,11 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Shield, AlertCircle, Loader2 } from "lucide-react";
-
-// Validation schemas
-const emailSchema = z.string().email("Invalid email address");
-const passwordSchema = z.string().min(6, "Password must be at least 6 characters");
+import { Shield, AlertCircle, Loader2, Eye, EyeOff, Check, X } from "lucide-react";
+import { signUpSchema, signInSchema } from "@/lib/validation";
+import { logSecurityEvent } from "@/lib/security";
 
 export default function Auth() {
   const navigate = useNavigate();
@@ -26,6 +23,17 @@ export default function Auth() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginAttempts, setLoginAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState<Date | null>(null);
+
+  // Password strength indicators
+  const passwordChecks = {
+    length: password.length >= 8,
+    lowercase: /[a-z]/.test(password),
+    uppercase: /[A-Z]/.test(password),
+    number: /[0-9]/.test(password),
+  };
 
   // Redirect if already authenticated
   useEffect(() => {
@@ -35,37 +43,65 @@ export default function Auth() {
     }
   }, [user, authLoading, navigate, location]);
 
-  const validateInputs = () => {
-    try {
-      emailSchema.parse(email);
-      passwordSchema.parse(password);
-      return true;
-    } catch (e) {
-      if (e instanceof z.ZodError) {
-        setError(e.errors[0].message);
-      }
+  const validateLoginInputs = () => {
+    const result = signInSchema.safeParse({ email, password });
+    if (!result.success) {
+      setError(result.error.errors[0].message);
       return false;
     }
+    return true;
+  };
+
+  const validateSignupInputs = () => {
+    const result = signUpSchema.safeParse({ email, password, fullName });
+    if (!result.success) {
+      setError(result.error.errors[0].message);
+      return false;
+    }
+    return true;
   };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    // Check for account lockout
+    if (lockedUntil && new Date() < lockedUntil) {
+      const secondsRemaining = Math.ceil((lockedUntil.getTime() - Date.now()) / 1000);
+      setError(`Too many failed attempts. Please try again in ${secondsRemaining} seconds.`);
+      return;
+    }
     
-    if (!validateInputs()) return;
+    if (!validateLoginInputs()) return;
     
     setLoading(true);
     const { error } = await signIn(email, password);
     setLoading(false);
 
     if (error) {
+      const newAttempts = loginAttempts + 1;
+      setLoginAttempts(newAttempts);
+      
+      // Lock account after 5 failed attempts
+      if (newAttempts >= 5) {
+        const lockTime = new Date(Date.now() + 30000); // 30 seconds
+        setLockedUntil(lockTime);
+        setError("Too many failed attempts. Account temporarily locked for 30 seconds.");
+        logSecurityEvent('account_locked', { email: email.split('@')[0] + '@***' });
+        return;
+      }
+
       if (error.message.includes("Invalid login credentials")) {
-        setError("Invalid email or password");
+        setError(`Invalid email or password (${5 - newAttempts} attempts remaining)`);
       } else if (error.message.includes("Email not confirmed")) {
         setError("Please confirm your email before logging in");
       } else {
         setError(error.message);
       }
+    } else {
+      setLoginAttempts(0);
+      setLockedUntil(null);
+      logSecurityEvent('login_success');
     }
   };
 
@@ -74,7 +110,7 @@ export default function Auth() {
     setError(null);
     setSuccess(null);
     
-    if (!validateInputs()) return;
+    if (!validateSignupInputs()) return;
     
     setLoading(true);
     const { error } = await signUp(email, password, fullName);
@@ -86,13 +122,38 @@ export default function Auth() {
       } else {
         setError(error.message);
       }
+      logSecurityEvent('signup_failed');
     } else {
       setSuccess("Account created! Please check your email to confirm your account.");
       setEmail("");
       setPassword("");
       setFullName("");
+      logSecurityEvent('signup_success');
     }
   };
+
+  const PasswordStrengthIndicator = () => (
+    <div className="space-y-2 mt-2">
+      <p className="text-xs text-muted-foreground">Password requirements:</p>
+      <div className="grid grid-cols-2 gap-1 text-xs">
+        {Object.entries(passwordChecks).map(([key, passed]) => (
+          <div key={key} className="flex items-center gap-1">
+            {passed ? (
+              <Check className="h-3 w-3 text-green-500" />
+            ) : (
+              <X className="h-3 w-3 text-muted-foreground" />
+            )}
+            <span className={passed ? "text-green-500" : "text-muted-foreground"}>
+              {key === 'length' && '8+ characters'}
+              {key === 'lowercase' && 'Lowercase'}
+              {key === 'uppercase' && 'Uppercase'}
+              {key === 'number' && 'Number'}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 
   if (authLoading) {
     return (
