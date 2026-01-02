@@ -4,6 +4,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Content-Security-Policy": "default-src 'none'",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
 };
 
 interface LogEntry {
@@ -19,6 +22,37 @@ interface AnalysisRequest {
   logEntries: LogEntry[];
 }
 
+// Simple in-memory rate limiting (resets on function cold start)
+const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
+const RATE_LIMIT = 10; // 10 requests per minute
+const RATE_WINDOW = 60000; // 1 minute
+
+function checkRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const userLimit = rateLimitMap.get(userId);
+  
+  if (!userLimit || now > userLimit.resetTime) {
+    rateLimitMap.set(userId, { count: 1, resetTime: now + RATE_WINDOW });
+    return true;
+  }
+  
+  if (userLimit.count >= RATE_LIMIT) {
+    return false;
+  }
+  
+  userLimit.count++;
+  return true;
+}
+
+// Input sanitization
+function sanitizeLogContent(content: string): string {
+  // Limit content length
+  if (content.length > 5000) {
+    return content.substring(0, 5000) + '... [truncated]';
+  }
+  return content;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -27,6 +61,7 @@ serve(async (req) => {
   try {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
+      console.log("Missing authorization header");
       return new Response(JSON.stringify({ error: "Missing authorization header" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -42,23 +77,62 @@ serve(async (req) => {
     const { data: { user }, error: userError } = await supabase.auth.getUser(token);
     
     if (userError || !user) {
+      console.log("Invalid token:", userError?.message);
       return new Response(JSON.stringify({ error: "Invalid token" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const { logFileId, logEntries } = await req.json() as AnalysisRequest;
+    // Rate limiting
+    if (!checkRateLimit(user.id)) {
+      console.log(`Rate limit exceeded for user ${user.id}`);
+      return new Response(JSON.stringify({ error: "Rate limit exceeded. Please try again later." }), {
+        status: 429,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
-    if (!logFileId || !logEntries || logEntries.length === 0) {
-      return new Response(JSON.stringify({ error: "Missing logFileId or logEntries" }), {
+    let requestBody: AnalysisRequest;
+    try {
+      requestBody = await req.json() as AnalysisRequest;
+    } catch {
+      return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    console.log(`Analyzing ${logEntries.length} log entries for file ${logFileId}`);
+    const { logFileId, logEntries } = requestBody;
+
+    // Validate UUID format
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!logFileId || !uuidRegex.test(logFileId)) {
+      return new Response(JSON.stringify({ error: "Invalid logFileId format" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (!logEntries || !Array.isArray(logEntries) || logEntries.length === 0) {
+      return new Response(JSON.stringify({ error: "Missing or empty logEntries" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Limit entries to prevent abuse
+    if (logEntries.length > 10000) {
+      return new Response(JSON.stringify({ error: "Too many log entries (max 10000)" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    console.log(`Analyzing ${logEntries.length} log entries for file ${logFileId} by user ${user.id}`);
     const startTime = Date.now();
+
+    // Update log file status to processing
 
     // Update log file status to processing
     await supabase

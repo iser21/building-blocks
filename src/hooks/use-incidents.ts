@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
+import { createIncidentSchema, updateIncidentSchema } from "@/lib/validation";
+import { logSecurityEvent } from "@/lib/security";
 
 export interface Incident {
   id: string;
@@ -57,14 +59,26 @@ export function useIncidents() {
       notes?: string;
     }
   ) => {
+    // Validate input
+    const validation = createIncidentSchema.safeParse(incident);
+    if (!validation.success) {
+      toast({
+        title: "Validation Error",
+        description: validation.error.errors[0].message,
+        variant: "destructive",
+      });
+      return null;
+    }
+
+    const validatedData = validation.data;
     const insertData = {
-      title: incident.title,
-      description: incident.description || null,
-      severity: incident.severity,
-      status: incident.status || "open",
-      related_anomaly_ids: incident.related_anomaly_ids || [],
-      tags: incident.tags || [],
-      notes: incident.notes || null,
+      title: validatedData.title,
+      description: validatedData.description || null,
+      severity: validatedData.severity,
+      status: validatedData.status || "open",
+      related_anomaly_ids: validatedData.related_anomaly_ids || [],
+      tags: validatedData.tags || [],
+      notes: validatedData.notes || null,
     };
 
     const { data, error } = await supabase
@@ -79,14 +93,16 @@ export function useIncidents() {
         description: error.message,
         variant: "destructive",
       });
+      logSecurityEvent('incident_create_failed', { error: error.message });
       return null;
     }
 
     toast({
       title: "Incident created",
-      description: `Incident "${incident.title}" has been created`,
+      description: `Incident "${validatedData.title}" has been created`,
     });
 
+    logSecurityEvent('incident_created', { id: data.id });
     await fetchIncidents();
     return data as Incident;
   };
