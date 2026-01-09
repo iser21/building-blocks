@@ -2,6 +2,7 @@ import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./use-auth";
 import { toast } from "@/hooks/use-toast";
+import { processAnomaliesIntoIncidents, type Anomaly, type GeneratedIncident } from "@/lib/incident-decision-layer";
 
 interface LogEntry {
   lineNumber: number;
@@ -17,12 +18,54 @@ interface AnalysisResult {
   summary: string;
   anomalyCount: number;
   processingTimeMs: number;
+  generatedIncidents?: GeneratedIncident[];
 }
 
 export function useAnalysis() {
   const { session } = useAuth();
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
+
+  // Helper to fetch anomalies for a specific analysis
+  const fetchAnomaliesForAnalysis = async (analysisId: string) => {
+    const { data, error } = await supabase
+      .from("anomalies")
+      .select("*")
+      .eq("analysis_id", analysisId);
+
+    if (error) {
+      console.error("Failed to fetch anomalies for incident processing:", error);
+      return [];
+    }
+
+    return data || [];
+  };
+
+  // Helper to insert generated incidents
+  const insertGeneratedIncidents = async (incidents: GeneratedIncident[]) => {
+    const incidentsToInsert = incidents.map((incident) => ({
+      title: incident.title,
+      description: incident.description,
+      severity: incident.severity,
+      status: "open" as const,
+      related_anomaly_ids: incident.relatedAnomalyIds,
+      tags: [...incident.tags, incident.incidentType],
+      notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Type: ${incident.incidentType}`,
+    }));
+
+    const { error } = await supabase
+      .from("incidents")
+      .insert(incidentsToInsert as any);
+
+    if (error) {
+      console.error("Failed to insert incidents:", error);
+      toast({
+        title: "Warning",
+        description: "Analysis complete but failed to create some incidents",
+        variant: "destructive",
+      });
+    }
+  };
 
   const analyzeLogFile = async (
     logFileId: string,
@@ -85,14 +128,28 @@ export function useAnalysis() {
       }
 
       const result: AnalysisResult = await response.json();
+      setProgress(80);
+
+      // Fetch anomalies and process them into incidents
+      const anomalies = await fetchAnomaliesForAnalysis(result.analysisId);
+      const generatedIncidents = processAnomaliesIntoIncidents(
+        anomalies as Anomaly[],
+        result.threatScore
+      );
+
+      // Insert generated incidents into database
+      if (generatedIncidents.length > 0) {
+        await insertGeneratedIncidents(generatedIncidents);
+      }
+
       setProgress(100);
 
       toast({
         title: "Analysis complete",
-        description: `Found ${result.anomalyCount} anomalies with threat score ${result.threatScore}`,
+        description: `Found ${result.anomalyCount} anomalies, created ${generatedIncidents.length} incidents`,
       });
 
-      return result;
+      return { ...result, generatedIncidents };
     } catch (error) {
       console.error("Analysis error:", error);
       toast({
