@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
 import { useAnalysis } from "@/hooks/use-analysis";
+import { useIncidents } from "@/hooks/use-incidents";
 import { generateMockAnalysis, type AnalysisResult, type Anomaly } from "@/lib/analysis-types";
 import { type GeneratedIncident, getIncidentTypeLabel } from "@/lib/incident-decision-layer";
 import {
@@ -18,10 +19,12 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SeverityBadge } from "@/components/shared";
+import { toast } from "@/hooks/use-toast";
 
 export default function Analysis() {
   const { files } = useLogStore();
   const { analyzeLogFile, isAnalyzing: hookIsAnalyzing, progress } = useAnalysis();
+  const { createIncident } = useIncidents();
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [selectedAnomaly, setSelectedAnomaly] = useState<Anomaly | null>(null);
@@ -39,7 +42,7 @@ export default function Analysis() {
     const result = generateMockAnalysis(files[0].id, files[0].name);
     setAnalysisResult(result);
     
-    // Simulate incident generation from anomalies
+    // Generate incidents from anomalies
     const mockIncidents: GeneratedIncident[] = result.anomalies
       .filter(a => a.threatLevel === 'critical' || a.threatLevel === 'high' || a.confidence > 60)
       .map(a => ({
@@ -55,6 +58,28 @@ export default function Analysis() {
         tags: a.tags,
         timestamp: a.timestamp.toISOString(),
       }));
+    
+    // Insert incidents into database
+    let insertedCount = 0;
+    for (const incident of mockIncidents) {
+      const created = await createIncident({
+        title: incident.title,
+        description: incident.description,
+        severity: incident.severity,
+        status: "open",
+        related_anomaly_ids: incident.relatedAnomalyIds,
+        tags: [...incident.tags, incident.incidentType],
+        notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Source IP: ${incident.sourceIp || 'N/A'}`,
+      });
+      if (created) insertedCount++;
+    }
+    
+    if (insertedCount > 0) {
+      toast({
+        title: "Incidents Created",
+        description: `${insertedCount} security incidents saved to database`,
+      });
+    }
     
     setGeneratedIncidents(mockIncidents);
     setIsAnalyzing(false);
