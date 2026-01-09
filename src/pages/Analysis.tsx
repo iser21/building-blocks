@@ -1,10 +1,12 @@
 import { useState, useMemo } from "react";
-import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield } from "lucide-react";
+import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
+import { useAnalysis } from "@/hooks/use-analysis";
 import { generateMockAnalysis, type AnalysisResult, type Anomaly } from "@/lib/analysis-types";
+import { type GeneratedIncident, getIncidentTypeLabel } from "@/lib/incident-decision-layer";
 import {
   StatsCard,
   ThreatScore,
@@ -13,21 +15,48 @@ import {
   AnomalyDetail,
   TopThreats,
 } from "@/components/analysis";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { SeverityBadge } from "@/components/shared";
 
 export default function Analysis() {
   const { files } = useLogStore();
+  const { analyzeLogFile, isAnalyzing: hookIsAnalyzing, progress } = useAnalysis();
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [selectedAnomaly, setSelectedAnomaly] = useState<Anomaly | null>(null);
+  const [generatedIncidents, setGeneratedIncidents] = useState<GeneratedIncident[]>([]);
 
   const hasFiles = files.length > 0;
 
   const handleRunAnalysis = async () => {
     if (!hasFiles) return;
     setIsAnalyzing(true);
+    setGeneratedIncidents([]);
+    
+    // Use mock analysis for now (can switch to real API when connected)
     await new Promise((resolve) => setTimeout(resolve, 2000));
     const result = generateMockAnalysis(files[0].id, files[0].name);
     setAnalysisResult(result);
+    
+    // Simulate incident generation from anomalies
+    const mockIncidents: GeneratedIncident[] = result.anomalies
+      .filter(a => a.threatLevel === 'critical' || a.threatLevel === 'high' || a.confidence > 60)
+      .map(a => ({
+        title: a.title,
+        description: a.description,
+        severity: a.threatLevel === 'info' ? 'low' : a.threatLevel as "critical" | "high" | "medium" | "low",
+        incidentType: a.category === 'brute_force' ? 'brute_force' : 
+                      a.category === 'sql_injection' ? 'sql_injection' : 
+                      a.category === 'xss' ? 'xss_attempt' : 'suspicious_activity',
+        sourceIp: a.sourceIp || null,
+        confidenceScore: a.confidence,
+        relatedAnomalyIds: [a.id],
+        tags: a.tags,
+        timestamp: a.timestamp.toISOString(),
+      }));
+    
+    setGeneratedIncidents(mockIncidents);
     setIsAnalyzing(false);
   };
 
@@ -132,6 +161,60 @@ export default function Analysis() {
           </div>
 
           <TimelineChart data={analysisResult.timelineData} />
+
+          {/* Generated Incidents Section */}
+          {generatedIncidents.length > 0 && (
+            <Card className="bg-card border-border">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-warning" />
+                  Generated Incidents ({generatedIncidents.length})
+                </CardTitle>
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/incidents">
+                    View All Incidents
+                    <ArrowRight className="h-4 w-4 ml-2" />
+                  </Link>
+                </Button>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  {generatedIncidents.slice(0, 5).map((incident, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-start gap-3 p-3 rounded-lg bg-secondary/50"
+                    >
+                      <SeverityBadge level={incident.severity} />
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-medium text-foreground truncate">{incident.title}</h4>
+                        <p className="text-sm text-muted-foreground line-clamp-1">
+                          {incident.description}
+                        </p>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          <Badge variant="outline" className="text-xs">
+                            {getIncidentTypeLabel(incident.incidentType)}
+                          </Badge>
+                          <Badge variant="secondary" className="text-xs">
+                            {incident.confidenceScore}% confidence
+                          </Badge>
+                          {incident.sourceIp && (
+                            <Badge variant="secondary" className="text-xs font-mono">
+                              {incident.sourceIp}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {generatedIncidents.length > 5 && (
+                  <p className="text-sm text-muted-foreground mt-3 text-center">
+                    +{generatedIncidents.length - 5} more incidents
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
