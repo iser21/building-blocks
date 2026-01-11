@@ -1,42 +1,76 @@
-import { 
-  FileText, 
-  AlertTriangle, 
-  Shield, 
+import { useEffect, useMemo, useState } from "react";
+import {
+  FileText,
+  AlertTriangle,
+  Shield,
   Activity,
   TrendingUp,
   Clock,
-  Upload
+  Upload,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
+import { useLogStore } from "@/hooks/use-log-store";
+import { useIncidents } from "@/hooks/use-incidents";
+import { useAnalysis } from "@/hooks/use-analysis";
 
 export default function Dashboard() {
+  const { files } = useLogStore();
+  const { incidents } = useIncidents();
+  const { fetchAnalysisResults } = useAnalysis();
+
+  const [analysisCompletedCount, setAnalysisCompletedCount] = useState<number>(0);
+  const [latestThreatScore, setLatestThreatScore] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      const results = await fetchAnalysisResults();
+      if (cancelled) return;
+
+      setAnalysisCompletedCount(results.length);
+      setLatestThreatScore(results[0]?.threat_score ?? null);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchAnalysisResults]);
+
+  const activeIncidents = useMemo(
+    () => incidents.filter((i) => i.status !== "resolved" && i.status !== "closed").length,
+    [incidents]
+  );
+
+  const securityScoreDisplay = latestThreatScore === null ? "--" : String(100 - Math.min(100, latestThreatScore));
+
   const stats = [
     {
       title: "Total Log Files",
-      value: "0",
+      value: String(files.length),
       description: "Uploaded files",
       icon: FileText,
       trend: null,
     },
     {
       title: "Active Incidents",
-      value: "0",
+      value: String(activeIncidents),
       description: "Detected threats",
       icon: AlertTriangle,
       trend: null,
     },
     {
       title: "Analysis Completed",
-      value: "0",
+      value: String(analysisCompletedCount),
       description: "Processed logs",
       icon: Activity,
       trend: null,
     },
     {
       title: "Security Score",
-      value: "--",
+      value: securityScoreDisplay,
       description: "Overall status",
       icon: Shield,
       trend: null,
