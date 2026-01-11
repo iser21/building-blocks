@@ -86,7 +86,7 @@ export default function Incidents() {
               : 'Security incidents and threat management'}
           </p>
         </div>
-        <Button onClick={fetchIncidents} variant="outline" size="sm">
+        <Button onClick={fetchIncidents} variant="outline" size="sm" disabled={loading}>
           <RefreshCw className="h-4 w-4 mr-2" />
           Refresh
         </Button>

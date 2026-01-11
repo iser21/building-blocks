@@ -43,7 +43,10 @@ export function useAnalysis() {
 
   // Helper to insert generated incidents
   const insertGeneratedIncidents = async (incidents: GeneratedIncident[]) => {
+    if (!session?.user) return;
+
     const incidentsToInsert = incidents.map((incident) => ({
+      user_id: session.user.id,
       title: incident.title,
       description: incident.description,
       severity: incident.severity,
@@ -53,9 +56,7 @@ export function useAnalysis() {
       notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Type: ${incident.incidentType}`,
     }));
 
-    const { error } = await supabase
-      .from("incidents")
-      .insert(incidentsToInsert as any);
+    const { error } = await supabase.from("incidents").insert(incidentsToInsert as any);
 
     if (error) {
       console.error("Failed to insert incidents:", error);
