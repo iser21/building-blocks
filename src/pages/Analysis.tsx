@@ -61,23 +61,38 @@ export default function Analysis() {
     
     // Insert incidents into database
     let insertedCount = 0;
-    for (const incident of mockIncidents) {
-      const created = await createIncident({
-        title: incident.title,
-        description: incident.description,
-        severity: incident.severity,
-        status: "open",
-        related_anomaly_ids: incident.relatedAnomalyIds,
-        tags: [...incident.tags, incident.incidentType],
-        notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Source IP: ${incident.sourceIp || 'N/A'}`,
-      });
-      if (created) insertedCount++;
-    }
-    
-    if (insertedCount > 0) {
+    try {
+      for (const incident of mockIncidents) {
+        const created = await createIncident({
+          title: incident.title,
+          description: incident.description || "",
+          severity: incident.severity,
+          status: "open",
+          related_anomaly_ids: incident.relatedAnomalyIds || [],
+          tags: [...(incident.tags || []), incident.incidentType],
+          notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Source IP: ${incident.sourceIp || 'N/A'}`,
+        });
+        if (created) insertedCount++;
+      }
+      
+      if (insertedCount > 0) {
+        toast({
+          title: "Incidents Created",
+          description: `${insertedCount} security incidents saved to database`,
+        });
+      } else if (mockIncidents.length > 0) {
+        toast({
+          title: "Analysis Complete",
+          description: `${mockIncidents.length} incidents generated (sign in to save)`,
+          variant: "default",
+        });
+      }
+    } catch (error) {
+      console.error("Error creating incidents:", error);
       toast({
-        title: "Incidents Created",
-        description: `${insertedCount} security incidents saved to database`,
+        title: "Error saving incidents",
+        description: error instanceof Error ? error.message : "Failed to save incidents",
+        variant: "destructive",
       });
     }
     
