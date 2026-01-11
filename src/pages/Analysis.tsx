@@ -62,19 +62,25 @@ export default function Analysis() {
     // Insert incidents into database
     let insertedCount = 0;
     try {
+      const isUuid = (v: string) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+
       for (const incident of mockIncidents) {
+        // Mock anomalies use ids like "anom-1" (not UUID). Our zod schema requires UUIDs.
+        const safeRelated = (incident.relatedAnomalyIds || []).filter(isUuid);
+
         const created = await createIncident({
           title: incident.title,
           description: incident.description || "",
           severity: incident.severity,
           status: "open",
-          related_anomaly_ids: incident.relatedAnomalyIds || [],
+          related_anomaly_ids: safeRelated,
           tags: [...(incident.tags || []), incident.incidentType],
           notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Source IP: ${incident.sourceIp || 'N/A'}`,
         });
         if (created) insertedCount++;
       }
-      
+
       if (insertedCount > 0) {
         toast({
           title: "Incidents Created",
@@ -83,8 +89,7 @@ export default function Analysis() {
       } else if (mockIncidents.length > 0) {
         toast({
           title: "Analysis Complete",
-          description: `${mockIncidents.length} incidents generated (sign in to save)`,
-          variant: "default",
+          description: "Incidents were generated but not saved (non-UUID anomaly IDs were skipped).",
         });
       }
     } catch (error) {
