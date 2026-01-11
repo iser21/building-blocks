@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
-import { createIncidentSchema, updateIncidentSchema } from "@/lib/validation";
+import { createIncidentSchema } from "@/lib/validation";
 import { logSecurityEvent } from "@/lib/security";
+import { useAuth } from "@/hooks/use-auth";
 
 export interface Incident {
   id: string;
@@ -21,6 +22,7 @@ export interface Incident {
 }
 
 export function useIncidents() {
+  const { user } = useAuth();
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -39,26 +41,56 @@ export function useIncidents() {
         variant: "destructive",
       });
     } else {
-      setIncidents(data as Incident[]);
+      setIncidents((data || []) as Incident[]);
     }
     setLoading(false);
   };
 
   useEffect(() => {
     fetchIncidents();
-  }, []);
 
-  const createIncident = async (
-    incident: {
-      title: string;
-      description?: string;
-      severity: "critical" | "high" | "medium" | "low";
-      status?: "open" | "investigating" | "resolved" | "closed";
-      related_anomaly_ids?: string[];
-      tags?: string[];
-      notes?: string;
+    if (!user) return;
+
+    const channel = supabase
+      .channel(`incidents:${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "incidents",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          // keep list fresh when incidents are created/updated elsewhere
+          fetchIncidents();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
+
+  const createIncident = async (incident: {
+    title: string;
+    description?: string;
+    severity: "critical" | "high" | "medium" | "low";
+    status?: "open" | "investigating" | "resolved" | "closed";
+    related_anomaly_ids?: string[];
+    tags?: string[];
+    notes?: string;
+  }) => {
+    if (!user) {
+      toast({
+        title: "Authentication required",
+        description: "Please sign in to create incidents",
+        variant: "destructive",
+      });
+      return null;
     }
-  ) => {
+
     // Validate input
     const validation = createIncidentSchema.safeParse(incident);
     if (!validation.success) {
@@ -72,6 +104,7 @@ export function useIncidents() {
 
     const validatedData = validation.data;
     const insertData = {
+      user_id: user.id,
       title: validatedData.title,
       description: validatedData.description || null,
       severity: validatedData.severity,
@@ -84,8 +117,8 @@ export function useIncidents() {
     const { data, error } = await supabase
       .from("incidents")
       .insert(insertData as any)
-      .select()
-      .single();
+      .select("*")
+      .maybeSingle();
 
     if (error) {
       toast({
@@ -93,18 +126,14 @@ export function useIncidents() {
         description: error.message,
         variant: "destructive",
       });
-      logSecurityEvent('incident_create_failed', { error: error.message });
+      logSecurityEvent("incident_create_failed", { error: error.message });
       return null;
     }
 
-    toast({
-      title: "Incident created",
-      description: `Incident "${validatedData.title}" has been created`,
-    });
-
-    logSecurityEvent('incident_created', { id: data.id });
+    // Note: with RLS, returning rows from INSERT may be blocked; treat success as created.
+    logSecurityEvent("incident_created", { id: data?.id });
     await fetchIncidents();
-    return data as Incident;
+    return (data || null) as Incident | null;
   };
 
   const updateIncident = async (id: string, updates: Partial<Incident>) => {
