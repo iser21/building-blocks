@@ -295,6 +295,12 @@ Provide your analysis.`;
 
     // Store anomalies
     if (analysisResult.anomalies.length > 0) {
+      const normalizeConfidence = (score: unknown): number => {
+        const parsed = Number(score);
+        if (Number.isNaN(parsed)) return 50;
+        return parsed <= 1 ? Math.round(parsed * 100) : parsed;
+      };
+
       const anomaliesToInsert = analysisResult.anomalies.map((a: any) => ({
         analysis_id: analysisRecord.id,
         user_id: user.id,
@@ -306,7 +312,7 @@ Provide your analysis.`;
         target_ip: a.targetIp,
         log_line_number: a.lineNumber,
         log_content: a.logContent?.substring(0, 1000),
-        confidence_score: a.confidenceScore || 50,
+        confidence_score: normalizeConfidence(a.confidenceScore),
       }));
 
       const { error: anomalyError } = await supabase
