@@ -129,7 +129,16 @@ export default function Analysis() {
         console.error("Failed to fetch anomalies:", anomalyFetchError);
       }
 
-      const anomalies: DBAnomaly[] = (dbAnomalies || []) as DBAnomaly[];
+      const normalizeConfidence = (score: number | null) => {
+        if (score === null || Number.isNaN(Number(score))) return 50;
+        const value = Number(score);
+        return value <= 1 ? Math.round(value * 100) : value;
+      };
+
+      const anomalies: DBAnomaly[] = ((dbAnomalies || []) as DBAnomaly[]).map((a) => ({
+        ...a,
+        confidence_score: normalizeConfidence(a.confidence_score),
+      }));
       setProgressValue(80);
 
       // Step 5: Convert DB anomalies to UI format

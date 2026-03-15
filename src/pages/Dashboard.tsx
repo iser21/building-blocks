@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
 import { useIncidents } from "@/hooks/use-incidents";
+import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 
 export default function Dashboard() {
