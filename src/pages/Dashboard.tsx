@@ -152,17 +152,54 @@ export default function Dashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center mb-3">
-                <Activity className="h-6 w-6 text-muted-foreground" />
+            {recentAnalyses.length === 0 && incidents.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center mb-3">
+                  <Activity className="h-6 w-6 text-muted-foreground" />
+                </div>
+                <p className="text-sm text-muted-foreground">No recent activity</p>
+                <p className="text-xs text-muted-foreground mt-1">Upload log files to start analyzing</p>
               </div>
-              <p className="text-sm text-muted-foreground">
-                No recent activity
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Upload log files to start analyzing
-              </p>
-            </div>
+            ) : (
+              <div className="space-y-3">
+                {recentAnalyses.map((a) => (
+                  <div key={a.id} className="flex items-start gap-3 p-3 rounded-lg bg-secondary/50">
+                    <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
+                      <Activity className="h-4 w-4 text-primary" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-foreground">Analysis completed</p>
+                      <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
+                        {a.analysis_summary || `Threat score: ${a.threat_score}, ${a.suspicious_entries} anomalies`}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
+                      </p>
+                    </div>
+                    <span className={`text-xs font-mono font-bold shrink-0 ${
+                      a.threat_score >= 70 ? 'text-destructive' :
+                      a.threat_score >= 40 ? 'text-warning' : 'text-primary'
+                    }`}>
+                      {a.threat_score}/100
+                    </span>
+                  </div>
+                ))}
+                {incidents.slice(0, Math.max(0, 5 - recentAnalyses.length)).map((inc) => (
+                  <div key={inc.id} className="flex items-start gap-3 p-3 rounded-lg bg-secondary/50">
+                    <div className="h-8 w-8 rounded-full bg-destructive/10 flex items-center justify-center shrink-0 mt-0.5">
+                      <AlertTriangle className="h-4 w-4 text-destructive" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{inc.title}</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {formatDistanceToNow(new Date(inc.created_at), { addSuffix: true })}
+                      </p>
+                    </div>
+                    <SeverityBadge level={inc.severity} />
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -175,17 +212,61 @@ export default function Dashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center mb-3">
-                <Shield className="h-6 w-6 text-muted-foreground" />
+            {incidents.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center mb-3">
+                  <Shield className="h-6 w-6 text-muted-foreground" />
+                </div>
+                <p className="text-sm text-muted-foreground">No threats detected</p>
+                <p className="text-xs text-muted-foreground mt-1">System is secure</p>
               </div>
-              <p className="text-sm text-muted-foreground">
-                No threats detected
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                System is secure
-              </p>
-            </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Severity breakdown */}
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { label: "Critical", count: incidents.filter(i => i.severity === "critical").length, color: "text-destructive", bg: "bg-destructive/10" },
+                    { label: "High", count: incidents.filter(i => i.severity === "high").length, color: "text-warning", bg: "bg-warning/10" },
+                    { label: "Medium", count: incidents.filter(i => i.severity === "medium").length, color: "text-info", bg: "bg-info/10" },
+                    { label: "Low", count: incidents.filter(i => i.severity === "low").length, color: "text-muted-foreground", bg: "bg-muted" },
+                  ].map((item) => (
+                    <div key={item.label} className={`p-3 rounded-lg ${item.bg}`}>
+                      <div className={`text-xl font-bold font-mono ${item.color}`}>{item.count}</div>
+                      <div className="text-xs text-muted-foreground">{item.label}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Status breakdown */}
+                <div className="space-y-2 pt-2 border-t border-border">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Open</span>
+                    <span className="font-mono font-medium text-foreground">
+                      {incidents.filter(i => i.status === "open").length}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Investigating</span>
+                    <span className="font-mono font-medium text-foreground">
+                      {incidents.filter(i => i.status === "investigating").length}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Resolved</span>
+                    <span className="font-mono font-medium text-foreground">
+                      {incidents.filter(i => i.status === "resolved").length}
+                    </span>
+                  </div>
+                </div>
+
+                <Button asChild variant="outline" size="sm" className="w-full">
+                  <Link to="/incidents">
+                    <AlertCircle className="h-4 w-4 mr-2" />
+                    View All Incidents
+                  </Link>
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
