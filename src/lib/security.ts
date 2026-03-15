@@ -159,7 +159,7 @@ export function isSafeUrl(url: string): boolean {
  */
 export function logSecurityEvent(event: string, details?: Record<string, unknown>): void {
   // In production, this would send to a secure logging service
-  if (process.env.NODE_ENV === 'development') {
+  if (import.meta.env.DEV) {
     console.info('[Security Event]', event, details ? JSON.stringify(details) : '');
   }
 }
