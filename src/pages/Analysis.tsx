@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
-import { useAnalysis } from "@/hooks/use-analysis";
+
 import { useIncidents } from "@/hooks/use-incidents";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -129,11 +129,20 @@ export default function Analysis() {
         console.error("Failed to fetch anomalies:", anomalyFetchError);
       }
 
-      const anomalies: DBAnomaly[] = (dbAnomalies || []) as DBAnomaly[];
+      const normalizeConfidence = (score: number | null) => {
+        if (score === null || Number.isNaN(Number(score))) return 50;
+        const value = Number(score);
+        return value <= 1 ? Math.round(value * 100) : value;
+      };
+
+      const anomalies: DBAnomaly[] = ((dbAnomalies || []) as DBAnomaly[]).map((a) => ({
+        ...a,
+        confidence_score: normalizeConfidence(a.confidence_score),
+      }));
       setProgressValue(80);
 
       // Step 5: Convert DB anomalies to UI format
-      const uiAnomalies: UIAnomaly[] = anomalies.map((a, idx) => ({
+      const uiAnomalies: UIAnomaly[] = anomalies.map((a) => ({
         id: a.id,
         title: a.title,
         description: a.description || "",
@@ -142,7 +151,7 @@ export default function Analysis() {
         timestamp: new Date(a.created_at),
         sourceIp: a.source_ip || undefined,
         affectedLines: a.log_line_number ? [a.log_line_number] : [],
-        confidence: Number(a.confidence_score) || 50,
+        confidence: a.confidence_score ?? 50,
         isFalsePositive: false,
         tags: [a.category],
         relatedLogEntries: a.log_content ? [a.log_content] : [],
