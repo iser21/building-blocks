@@ -25,6 +25,7 @@ export default function Dashboard() {
   const { user, loading: authLoading } = useAuth();
   const [analysisCompletedCount, setAnalysisCompletedCount] = useState<number>(0);
   const [latestThreatScore, setLatestThreatScore] = useState<number | null>(null);
+  const [recentAnalyses, setRecentAnalyses] = useState<any[]>([]);
 
   useEffect(() => {
     if (authLoading || !user) return;
