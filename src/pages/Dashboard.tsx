@@ -13,31 +13,43 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
 import { useIncidents } from "@/hooks/use-incidents";
-import { useAnalysis } from "@/hooks/use-analysis";
+import { supabase } from "@/integrations/supabase/client";
 
 export default function Dashboard() {
   const { files } = useLogStore();
   const { incidents } = useIncidents();
-  const { fetchAnalysisResults } = useAnalysis();
-
   const [analysisCompletedCount, setAnalysisCompletedCount] = useState<number>(0);
   const [latestThreatScore, setLatestThreatScore] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    (async () => {
-      const results = await fetchAnalysisResults();
-      if (cancelled) return;
+    const loadAnalysis = async () => {
+      const { data, error } = await supabase
+        .from("analysis_results")
+        .select("*")
+        .order("created_at", { ascending: false });
 
-      setAnalysisCompletedCount(results.length);
-      setLatestThreatScore(results[0]?.threat_score ?? null);
-    })();
+      if (cancelled || error) return;
+      setAnalysisCompletedCount(data?.length || 0);
+      setLatestThreatScore(data?.[0]?.threat_score ?? null);
+    };
+
+    loadAnalysis();
+
+    // Subscribe to new analysis results
+    const channel = supabase
+      .channel("dashboard-analysis")
+      .on("postgres_changes", { event: "*", schema: "public", table: "analysis_results" }, () => {
+        loadAnalysis();
+      })
+      .subscribe();
 
     return () => {
       cancelled = true;
+      supabase.removeChannel(channel);
     };
-  }, [fetchAnalysisResults]);
+  }, []);
 
   const activeIncidents = useMemo(
     () => incidents.filter((i) => i.status !== "resolved" && i.status !== "closed").length,
