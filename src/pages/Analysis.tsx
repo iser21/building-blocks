@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared";
@@ -6,8 +6,10 @@ import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
 import { useAnalysis } from "@/hooks/use-analysis";
 import { useIncidents } from "@/hooks/use-incidents";
-import { generateMockAnalysis, type AnalysisResult, type Anomaly } from "@/lib/analysis-types";
-import { type GeneratedIncident, getIncidentTypeLabel } from "@/lib/incident-decision-layer";
+import { useAuth } from "@/hooks/use-auth";
+import { supabase } from "@/integrations/supabase/client";
+import { type AnalysisResult, type Anomaly as UIAnomaly, type TimelineDataPoint } from "@/lib/analysis-types";
+import { processAnomaliesIntoIncidents, type Anomaly as DBAnomaly, type GeneratedIncident, getIncidentTypeLabel } from "@/lib/incident-decision-layer";
 import {
   StatsCard,
   ThreatScore,
@@ -20,90 +22,232 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SeverityBadge } from "@/components/shared";
 import { toast } from "@/hooks/use-toast";
+import { Progress } from "@/components/ui/progress";
 
 export default function Analysis() {
   const { files } = useLogStore();
-  const { analyzeLogFile, isAnalyzing: hookIsAnalyzing, progress } = useAnalysis();
-  const { createIncident } = useIncidents();
+  const { session } = useAuth();
+  const { createIncident, fetchIncidents } = useIncidents();
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [selectedAnomaly, setSelectedAnomaly] = useState<Anomaly | null>(null);
+  const [progressValue, setProgressValue] = useState(0);
+  const [selectedAnomaly, setSelectedAnomaly] = useState<UIAnomaly | null>(null);
   const [generatedIncidents, setGeneratedIncidents] = useState<GeneratedIncident[]>([]);
 
   const hasFiles = files.length > 0;
 
-  const handleRunAnalysis = async () => {
-    if (!hasFiles) return;
-    setIsAnalyzing(true);
-    setGeneratedIncidents([]);
-    
-    // Use mock analysis for now (can switch to real API when connected)
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    const result = generateMockAnalysis(files[0].id, files[0].name);
-    setAnalysisResult(result);
-    
-    // Generate incidents from anomalies
-    const mockIncidents: GeneratedIncident[] = result.anomalies
-      .filter(a => a.threatLevel === 'critical' || a.threatLevel === 'high' || a.confidence > 60)
-      .map(a => ({
-        title: a.title,
-        description: a.description,
-        severity: a.threatLevel === 'info' ? 'low' : a.threatLevel as "critical" | "high" | "medium" | "low",
-        incidentType: a.category === 'brute_force' ? 'brute_force' : 
-                      a.category === 'sql_injection' ? 'sql_injection' : 
-                      a.category === 'xss' ? 'xss_attempt' : 'suspicious_activity',
-        sourceIp: a.sourceIp || null,
-        confidenceScore: a.confidence,
-        relatedAnomalyIds: [a.id],
-        tags: a.tags,
-        timestamp: a.timestamp.toISOString(),
-      }));
-    
-    // Insert incidents into database
-    let insertedCount = 0;
-    try {
-      const isUuid = (v: string) =>
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
-
-      for (const incident of mockIncidents) {
-        // Mock anomalies use ids like "anom-1" (not UUID). Our zod schema requires UUIDs.
-        const safeRelated = (incident.relatedAnomalyIds || []).filter(isUuid);
-
-        const created = await createIncident({
-          title: incident.title,
-          description: incident.description || "",
-          severity: incident.severity,
-          status: "open",
-          related_anomaly_ids: safeRelated,
-          tags: [...(incident.tags || []), incident.incidentType],
-          notes: `Auto-generated from analysis. Confidence: ${incident.confidenceScore}%. Source IP: ${incident.sourceIp || 'N/A'}`,
-        });
-        if (created) insertedCount++;
-      }
-
-      if (insertedCount > 0) {
-        toast({
-          title: "Incidents Created",
-          description: `${insertedCount} security incidents saved to database`,
-        });
-      } else if (mockIncidents.length > 0) {
-        toast({
-          title: "Analysis Complete",
-          description: "Incidents were generated but not saved (non-UUID anomaly IDs were skipped).",
-        });
-      }
-    } catch (error) {
-      console.error("Error creating incidents:", error);
+  const handleRunAnalysis = useCallback(async () => {
+    if (!hasFiles || !session) {
       toast({
-        title: "Error saving incidents",
-        description: error instanceof Error ? error.message : "Failed to save incidents",
+        title: "Authentication required",
+        description: "Please sign in to run analysis",
         variant: "destructive",
       });
+      return;
     }
-    
-    setGeneratedIncidents(mockIncidents);
-    setIsAnalyzing(false);
-  };
+
+    setIsAnalyzing(true);
+    setGeneratedIncidents([]);
+    setProgressValue(5);
+
+    try {
+      const file = files[0];
+
+      // Step 1: Insert log file record into Supabase
+      setProgressValue(10);
+      const { data: logFileRecord, error: logFileError } = await supabase
+        .from("log_files")
+        .insert({
+          user_id: session.user.id,
+          filename: file.name,
+          file_size: file.size,
+          file_type: file.format || "text/plain",
+          entry_count: file.entries.length,
+          status: "pending",
+          date_range_start: file.dateRange?.start?.toISOString() || null,
+          date_range_end: file.dateRange?.end?.toISOString() || null,
+        })
+        .select()
+        .single();
+
+      if (logFileError || !logFileRecord) {
+        throw new Error(logFileError?.message || "Failed to create log file record");
+      }
+
+      // Step 2: Prepare log entries for edge function
+      setProgressValue(20);
+      const logEntries = file.entries.map((entry) => ({
+        lineNumber: entry.lineNumber,
+        content: entry.rawContent,
+        timestamp: entry.timestamp?.toISOString(),
+        level: entry.level,
+        source: entry.source,
+      }));
+
+      // Step 3: Call the real edge function
+      setProgressValue(30);
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-logs`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            logFileId: logFileRecord.id,
+            logEntries,
+          }),
+        }
+      );
+
+      setProgressValue(60);
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        if (response.status === 429) {
+          toast({ title: "Rate limit exceeded", description: "Please wait before trying again", variant: "destructive" });
+          return;
+        }
+        if (response.status === 402) {
+          toast({ title: "Credits exhausted", description: "Please add funds to continue", variant: "destructive" });
+          return;
+        }
+        throw new Error(errorData.error || `Analysis failed (${response.status})`);
+      }
+
+      const edgeResult = await response.json();
+      setProgressValue(70);
+
+      // Step 4: Fetch anomalies from DB for this analysis
+      const { data: dbAnomalies, error: anomalyFetchError } = await supabase
+        .from("anomalies")
+        .select("*")
+        .eq("analysis_id", edgeResult.analysisId);
+
+      if (anomalyFetchError) {
+        console.error("Failed to fetch anomalies:", anomalyFetchError);
+      }
+
+      const anomalies: DBAnomaly[] = (dbAnomalies || []) as DBAnomaly[];
+      setProgressValue(80);
+
+      // Step 5: Convert DB anomalies to UI format
+      const uiAnomalies: UIAnomaly[] = anomalies.map((a, idx) => ({
+        id: a.id,
+        title: a.title,
+        description: a.description || "",
+        category: (a.category || "other") as UIAnomaly["category"],
+        threatLevel: (a.severity || "low") as UIAnomaly["threatLevel"],
+        timestamp: new Date(a.created_at),
+        sourceIp: a.source_ip || undefined,
+        affectedLines: a.log_line_number ? [a.log_line_number] : [],
+        confidence: Number(a.confidence_score) || 50,
+        isFalsePositive: false,
+        tags: [a.category],
+        relatedLogEntries: a.log_content ? [a.log_content] : [],
+      }));
+
+      // Build timeline data
+      const now = new Date();
+      const timelineData: TimelineDataPoint[] = [];
+      for (let i = 23; i >= 0; i--) {
+        const hour = new Date(now.getTime() - i * 3600000);
+        timelineData.push({
+          timestamp: hour,
+          hour: hour.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+          totalEvents: Math.floor(file.entries.length / 24),
+          anomalies: uiAnomalies.filter((a) => {
+            const diff = Math.abs(a.timestamp.getTime() - hour.getTime());
+            return diff < 3600000;
+          }).length,
+          errors: 0,
+          warnings: 0,
+        });
+      }
+
+      // Build top IPs
+      const ipCounts = new Map<string, { count: number; threatLevel: UIAnomaly["threatLevel"] }>();
+      uiAnomalies.forEach((a) => {
+        if (a.sourceIp) {
+          const existing = ipCounts.get(a.sourceIp);
+          ipCounts.set(a.sourceIp, {
+            count: (existing?.count || 0) + 1,
+            threatLevel: a.threatLevel,
+          });
+        }
+      });
+
+      const result: AnalysisResult = {
+        id: edgeResult.analysisId,
+        fileId: logFileRecord.id,
+        fileName: file.name,
+        analyzedAt: now,
+        duration: edgeResult.processingTimeMs || 0,
+        totalEntries: file.entries.length,
+        anomalies: uiAnomalies,
+        stats: {
+          criticalCount: uiAnomalies.filter((a) => a.threatLevel === "critical").length,
+          highCount: uiAnomalies.filter((a) => a.threatLevel === "high").length,
+          mediumCount: uiAnomalies.filter((a) => a.threatLevel === "medium").length,
+          lowCount: uiAnomalies.filter((a) => a.threatLevel === "low").length,
+          infoCount: uiAnomalies.filter((a) => a.threatLevel === "info").length,
+        },
+        timelineData,
+        topIPs: Array.from(ipCounts.entries())
+          .map(([ip, data]) => ({ ip, count: data.count, threatLevel: data.threatLevel }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 5),
+        topURLs: [],
+      };
+
+      setAnalysisResult(result);
+      setProgressValue(85);
+
+      // Step 6: Generate incidents using decision layer
+      const incidents = processAnomaliesIntoIncidents(anomalies, edgeResult.threatScore);
+
+      // Step 7: Insert incidents into DB
+      let insertedCount = 0;
+      for (const incident of incidents) {
+        try {
+          const created = await createIncident({
+            title: incident.title,
+            description: incident.description || "",
+            severity: incident.severity,
+            status: "open",
+            related_anomaly_ids: incident.relatedAnomalyIds,
+            tags: [...(incident.tags || []), incident.incidentType],
+            notes: `Auto-generated from analysis ${edgeResult.analysisId}. Confidence: ${incident.confidenceScore}%. Source IP: ${incident.sourceIp || "N/A"}`,
+          });
+          if (created) insertedCount++;
+        } catch (err) {
+          console.error("Failed to create incident:", err);
+        }
+      }
+
+      setGeneratedIncidents(incidents);
+      setProgressValue(100);
+
+      // Refresh incidents list so dashboard picks up new data
+      await fetchIncidents();
+
+      toast({
+        title: "Analysis Complete",
+        description: `Found ${uiAnomalies.length} anomalies, created ${insertedCount} incidents. Threat score: ${edgeResult.threatScore}/100`,
+      });
+    } catch (error) {
+      console.error("Analysis error:", error);
+      toast({
+        title: "Analysis failed",
+        description: error instanceof Error ? error.message : "Unknown error",
+        variant: "destructive",
+      });
+    } finally {
+      setIsAnalyzing(false);
+      setTimeout(() => setProgressValue(0), 1000);
+    }
+  }, [hasFiles, session, files, createIncident, fetchIncidents]);
 
   const threatScore = useMemo(() => {
     if (!analysisResult) return 0;
@@ -120,6 +264,9 @@ export default function Analysis() {
       ),
     });
     setSelectedAnomaly(null);
+
+    // Also mark in DB
+    supabase.from("anomalies").update({ is_false_positive: true }).eq("id", id).then();
   };
 
   if (!hasFiles) {
@@ -167,7 +314,26 @@ export default function Analysis() {
         </Button>
       </div>
 
-      {!analysisResult ? (
+      {isAnalyzing && progressValue > 0 && (
+        <Card className="bg-card border-border">
+          <CardContent className="pt-6">
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">
+                  {progressValue < 30 ? "Preparing log data..." :
+                   progressValue < 60 ? "Running AI analysis..." :
+                   progressValue < 80 ? "Processing anomalies..." :
+                   progressValue < 95 ? "Creating incidents..." : "Finalizing..."}
+                </span>
+                <span className="text-foreground font-mono">{progressValue}%</span>
+              </div>
+              <Progress value={progressValue} className="h-2" />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {!analysisResult && !isAnalyzing ? (
         <div className="flex items-center justify-center min-h-[400px]">
           <EmptyState
             icon={<Play className="h-12 w-12 text-muted-foreground" />}
@@ -180,7 +346,7 @@ export default function Analysis() {
             }
           />
         </div>
-      ) : (
+      ) : analysisResult ? (
         <>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <ThreatScore score={threatScore} />
@@ -207,7 +373,6 @@ export default function Analysis() {
 
           <TimelineChart data={analysisResult.timelineData} />
 
-          {/* Generated Incidents Section */}
           {generatedIncidents.length > 0 && (
             <Card className="bg-card border-border">
               <CardHeader className="flex flex-row items-center justify-between">
@@ -225,16 +390,11 @@ export default function Analysis() {
               <CardContent>
                 <div className="space-y-3">
                   {generatedIncidents.slice(0, 5).map((incident, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-start gap-3 p-3 rounded-lg bg-secondary/50"
-                    >
+                    <div key={idx} className="flex items-start gap-3 p-3 rounded-lg bg-secondary/50">
                       <SeverityBadge level={incident.severity} />
                       <div className="flex-1 min-w-0">
                         <h4 className="font-medium text-foreground truncate">{incident.title}</h4>
-                        <p className="text-sm text-muted-foreground line-clamp-1">
-                          {incident.description}
-                        </p>
+                        <p className="text-sm text-muted-foreground line-clamp-1">{incident.description}</p>
                         <div className="flex flex-wrap gap-1 mt-1">
                           <Badge variant="outline" className="text-xs">
                             {getIncidentTypeLabel(incident.incidentType)}
@@ -282,7 +442,7 @@ export default function Analysis() {
             </div>
           </div>
         </>
-      )}
+      ) : null}
     </div>
   );
 }
