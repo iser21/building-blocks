@@ -19,10 +19,13 @@ import { supabase } from "@/integrations/supabase/client";
 export default function Dashboard() {
   const { files } = useLogStore();
   const { incidents } = useIncidents();
+  const { user, loading: authLoading } = useAuth();
   const [analysisCompletedCount, setAnalysisCompletedCount] = useState<number>(0);
   const [latestThreatScore, setLatestThreatScore] = useState<number | null>(null);
 
   useEffect(() => {
+    if (authLoading || !user) return;
+
     let cancelled = false;
 
     const loadAnalysis = async () => {
@@ -38,19 +41,22 @@ export default function Dashboard() {
 
     loadAnalysis();
 
-    // Subscribe to new analysis results
     const channel = supabase
-      .channel("dashboard-analysis")
-      .on("postgres_changes", { event: "*", schema: "public", table: "analysis_results" }, () => {
-        loadAnalysis();
-      })
+      .channel(`dashboard-analysis:${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "analysis_results", filter: `user_id=eq.${user.id}` },
+        () => {
+          loadAnalysis();
+        }
+      )
       .subscribe();
 
     return () => {
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [authLoading, user?.id]);
 
   const activeIncidents = useMemo(
     () => incidents.filter((i) => i.status !== "resolved" && i.status !== "closed").length,
