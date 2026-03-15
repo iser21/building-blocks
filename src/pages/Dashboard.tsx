@@ -41,6 +41,7 @@ export default function Dashboard() {
       if (cancelled || error) return;
       setAnalysisCompletedCount(data?.length || 0);
       setLatestThreatScore(data?.[0]?.threat_score ?? null);
+      setRecentAnalyses(data?.slice(0, 5) || []);
     };
 
     loadAnalysis();
