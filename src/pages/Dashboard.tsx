@@ -7,6 +7,7 @@ import {
   TrendingUp,
   Clock,
   Upload,
+  AlertCircle,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,8 @@ import { useLogStore } from "@/hooks/use-log-store";
 import { useIncidents } from "@/hooks/use-incidents";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { SeverityBadge } from "@/components/shared";
+import { formatDistanceToNow } from "date-fns";
 
 export default function Dashboard() {
   const { files } = useLogStore();
