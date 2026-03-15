@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
-import { useAnalysis } from "@/hooks/use-analysis";
+
 import { useIncidents } from "@/hooks/use-incidents";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
