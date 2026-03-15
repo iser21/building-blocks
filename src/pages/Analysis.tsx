@@ -142,7 +142,7 @@ export default function Analysis() {
       setProgressValue(80);
 
       // Step 5: Convert DB anomalies to UI format
-      const uiAnomalies: UIAnomaly[] = anomalies.map((a, idx) => ({
+      const uiAnomalies: UIAnomaly[] = anomalies.map((a) => ({
         id: a.id,
         title: a.title,
         description: a.description || "",
@@ -151,7 +151,7 @@ export default function Analysis() {
         timestamp: new Date(a.created_at),
         sourceIp: a.source_ip || undefined,
         affectedLines: a.log_line_number ? [a.log_line_number] : [],
-        confidence: Number(a.confidence_score) || 50,
+        confidence: a.confidence_score ?? 50,
         isFalsePositive: false,
         tags: [a.category],
         relatedLogEntries: a.log_content ? [a.log_content] : [],
