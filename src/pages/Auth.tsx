@@ -18,6 +18,7 @@ export default function Auth() {
   const { user, signIn, signUp, loading: authLoading } = useAuth();
 
   const [activeTab, setActiveTab] = useState<"login" | "signup">("login");
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
