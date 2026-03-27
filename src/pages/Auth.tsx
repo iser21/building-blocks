@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Shield, AlertCircle, Loader2, Eye, EyeOff, Check, X } from "lucide-react";
 import { signUpSchema, signInSchema } from "@/lib/validation";
 import { logSecurityEvent } from "@/lib/security";
+import ForgotPasswordFlow from "@/components/auth/ForgotPasswordFlow";
 
 export default function Auth() {
   const navigate = useNavigate();
