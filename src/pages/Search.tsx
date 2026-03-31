@@ -259,7 +259,7 @@ export default function Search() {
         </div>
 
         <div>
-          <ExportPanel files={files} />
+          <ExportPanel files={files} analysisResult={analysisResult} />
         </div>
       </div>
     </div>
