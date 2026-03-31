@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from "react";
-import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield, ArrowRight } from "lucide-react";
+import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield, ArrowRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared";
 import { Link } from "react-router-dom";
