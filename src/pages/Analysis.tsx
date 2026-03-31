@@ -439,7 +439,7 @@ export default function Analysis() {
                 onSelectAnomaly={setSelectedAnomaly}
               />
             </div>
-            <div>
+            <div className="space-y-6">
               {selectedAnomaly ? (
                 <AnomalyDetail
                   anomaly={selectedAnomaly}
@@ -449,6 +449,7 @@ export default function Analysis() {
               ) : (
                 <TopThreats topIPs={analysisResult.topIPs} topURLs={analysisResult.topURLs} />
               )}
+              <ExportPanel files={files} analysisResult={analysisResult} />
             </div>
           </div>
         </>
