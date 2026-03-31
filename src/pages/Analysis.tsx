@@ -53,6 +53,12 @@ export default function Analysis() {
 
     try {
       const file = files[0];
+      const toISOStringOrNull = (value: Date | string | null | undefined) => {
+        if (!value) return null;
+
+        const normalizedDate = value instanceof Date ? value : new Date(value);
+        return Number.isNaN(normalizedDate.getTime()) ? null : normalizedDate.toISOString();
+      };
 
       // Step 1: Insert log file record into Supabase
       setProgressValue(10);
@@ -65,8 +71,8 @@ export default function Analysis() {
           file_type: file.format || "text/plain",
           entry_count: file.entries.length,
           status: "pending",
-          date_range_start: file.dateRange?.start ? new Date(file.dateRange.start).toISOString() : null,
-          date_range_end: file.dateRange?.end ? new Date(file.dateRange.end).toISOString() : null,
+          date_range_start: toISOStringOrNull(file.dateRange?.start),
+          date_range_end: toISOStringOrNull(file.dateRange?.end),
         })
         .select()
         .single();
@@ -80,7 +86,7 @@ export default function Analysis() {
       const logEntries = file.entries.map((entry) => ({
         lineNumber: entry.lineNumber,
         content: entry.rawContent,
-        timestamp: entry.timestamp?.toISOString(),
+        timestamp: toISOStringOrNull(entry.timestamp) ?? undefined,
         level: entry.level,
         source: entry.source,
       }));
