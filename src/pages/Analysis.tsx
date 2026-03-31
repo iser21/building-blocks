@@ -65,8 +65,8 @@ export default function Analysis() {
           file_type: file.format || "text/plain",
           entry_count: file.entries.length,
           status: "pending",
-          date_range_start: file.dateRange?.start?.toISOString() || null,
-          date_range_end: file.dateRange?.end?.toISOString() || null,
+          date_range_start: file.dateRange?.start ? new Date(file.dateRange.start).toISOString() : null,
+          date_range_end: file.dateRange?.end ? new Date(file.dateRange.end).toISOString() : null,
         })
         .select()
         .single();
