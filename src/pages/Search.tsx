@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Search as SearchIcon, FileText } from "lucide-react";
 import { EmptyState } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,87 @@ import { useSearchStore, type SearchResult } from "@/hooks/use-search-store";
 import { SearchBar, SearchResults, ExportPanel } from "@/components/search";
 import { validateRegex, searchRateLimiter } from "@/lib/validation";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
+import type { AnalysisResult, Anomaly, ThreatLevel, AnomalyCategory, TimelineDataPoint } from "@/lib/analysis-types";
 
 export default function Search() {
   const navigate = useNavigate();
   const { files } = useLogStore();
+  const { session } = useAuth();
   const { query, filters, results, setResults, isSearching, setIsSearching } = useSearchStore();
   const [hasSearched, setHasSearched] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+
+  // Fetch the latest analysis result from Supabase
+  useEffect(() => {
+    if (!session?.user?.id) return;
+
+    const fetchLatestAnalysis = async () => {
+      const { data: analysis } = await supabase
+        .from("analysis_results")
+        .select("*")
+        .eq("user_id", session.user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .single();
+
+      if (!analysis) return;
+
+      const { data: anomalies } = await supabase
+        .from("anomalies")
+        .select("*")
+        .eq("analysis_id", analysis.id);
+
+      const anomalyList: Anomaly[] = (anomalies || []).map((a) => ({
+        id: a.id,
+        title: a.title,
+        description: a.description || "",
+        category: (a.category as AnomalyCategory) || "other",
+        threatLevel: (a.severity as ThreatLevel) || "low",
+        timestamp: new Date(a.created_at),
+        sourceIp: a.source_ip || undefined,
+        targetUrl: undefined,
+        affectedLines: a.log_line_number ? [a.log_line_number] : [],
+        confidence: Number(a.confidence_score) || 0,
+        isFalsePositive: a.is_false_positive || false,
+        tags: [a.category],
+        relatedLogEntries: [],
+      }));
+
+      const ipCounts: Record<string, { count: number; threatLevel: ThreatLevel }> = {};
+      anomalyList.forEach((a) => {
+        if (a.sourceIp) {
+          if (!ipCounts[a.sourceIp]) ipCounts[a.sourceIp] = { count: 0, threatLevel: a.threatLevel };
+          ipCounts[a.sourceIp].count++;
+        }
+      });
+
+      const result: AnalysisResult = {
+        id: analysis.id,
+        fileId: analysis.log_file_id,
+        fileName: "Log File",
+        analyzedAt: new Date(analysis.created_at),
+        duration: analysis.processing_time_ms || 0,
+        totalEntries: analysis.total_entries,
+        anomalies: anomalyList,
+        stats: {
+          criticalCount: anomalyList.filter((a) => a.threatLevel === "critical").length,
+          highCount: anomalyList.filter((a) => a.threatLevel === "high").length,
+          mediumCount: anomalyList.filter((a) => a.threatLevel === "medium").length,
+          lowCount: anomalyList.filter((a) => a.threatLevel === "low").length,
+          infoCount: anomalyList.filter((a) => a.threatLevel === "info").length,
+        },
+        timelineData: [],
+        topIPs: Object.entries(ipCounts).map(([ip, data]) => ({ ip, ...data })),
+        topURLs: [],
+      };
+
+      setAnalysisResult(result);
+    };
+
+    fetchLatestAnalysis();
+  }, [session?.user?.id]);
 
   const performSearch = useCallback(() => {
     if (!query.trim() && filters.logLevels.length === 0 && !filters.dateRange.start) {
@@ -184,7 +259,7 @@ export default function Search() {
         </div>
 
         <div>
-          <ExportPanel files={files} />
+          <ExportPanel files={files} analysisResult={analysisResult} />
         </div>
       </div>
     </div>
