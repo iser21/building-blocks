@@ -212,7 +212,7 @@ export default function History() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       {getActivityBadge(activity.type)}
-                      {activity.severity && <SeverityBadge level={activity.severity} />}
+                      {activity.severity && <SeverityBadge level={activity.severity as SeverityLevel} />}
                     </div>
                     <h4 className="font-medium text-foreground text-sm truncate">{activity.title}</h4>
                     <p className="text-xs text-muted-foreground line-clamp-1">{activity.description}</p>
