@@ -1,9 +1,10 @@
 import { useState, useMemo, useCallback } from "react";
-import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield, ArrowRight } from "lucide-react";
+import { Play, FileText, RefreshCw, AlertTriangle, AlertCircle, Shield, ArrowRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useLogStore } from "@/hooks/use-log-store";
+import { ExportPanel } from "@/components/search";
 
 import { useIncidents } from "@/hooks/use-incidents";
 import { useAuth } from "@/hooks/use-auth";
@@ -438,7 +439,7 @@ export default function Analysis() {
                 onSelectAnomaly={setSelectedAnomaly}
               />
             </div>
-            <div>
+            <div className="space-y-6">
               {selectedAnomaly ? (
                 <AnomalyDetail
                   anomaly={selectedAnomaly}
@@ -448,6 +449,7 @@ export default function Analysis() {
               ) : (
                 <TopThreats topIPs={analysisResult.topIPs} topURLs={analysisResult.topURLs} />
               )}
+              <ExportPanel files={files} analysisResult={analysisResult} />
             </div>
           </div>
         </>
