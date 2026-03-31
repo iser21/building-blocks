@@ -3,6 +3,8 @@ import { History as HistoryIcon, FileText, BarChart3, Shield, AlertTriangle, Upl
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+
+type SeverityLevel = "critical" | "high" | "medium" | "low" | "info";
 import { EmptyState, LoadingSpinner, SeverityBadge } from "@/components/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
