@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Search as SearchIcon, FileText } from "lucide-react";
 import { EmptyState } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,9 @@ import { useSearchStore, type SearchResult } from "@/hooks/use-search-store";
 import { SearchBar, SearchResults, ExportPanel } from "@/components/search";
 import { validateRegex, searchRateLimiter } from "@/lib/validation";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
+import type { AnalysisResult, Anomaly, ThreatLevel, AnomalyCategory, TimelineDataPoint } from "@/lib/analysis-types";
 
 export default function Search() {
   const navigate = useNavigate();
